@@ -55,4 +55,5 @@
     <string name="error_sin_conexion">No se puede conectar con el servidor. Comprueba que está en marcha.</string>
     <string name="error_respuesta">La respuesta del servidor no es válida</string>
     <string name="error_servidor">El servidor ha devuelto un error</string>
+    <string name="cargando">Cargando…</string>
 </resources>

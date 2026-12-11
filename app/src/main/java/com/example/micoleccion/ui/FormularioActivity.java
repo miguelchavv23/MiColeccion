@@ -5,6 +5,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ProgressBar;
 import android.widget.RadioGroup;
 import android.widget.Spinner;
 import android.widget.Toast;
@@ -13,8 +14,10 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.micoleccion.R;
-import com.example.micoleccion.datos.BaseDatos;
 import com.example.micoleccion.modelo.Elemento;
+import com.example.micoleccion.red.ElementosApi;
+import com.example.micoleccion.red.Mensajes;
+import com.example.micoleccion.red.ServidorException;
 
 public class FormularioActivity extends AppCompatActivity implements View.OnClickListener {
 
@@ -27,8 +30,9 @@ public class FormularioActivity extends AppCompatActivity implements View.OnClic
     private Button btnGuardar;
     private Button btnCancelar;
     private Button btnEliminar;
+    private ProgressBar pbGuardando;
 
-    private BaseDatos bd;
+    private final ElementosApi api = new ElementosApi();
     private int idRecibido = -1;
 
     @Override
@@ -43,8 +47,7 @@ public class FormularioActivity extends AppCompatActivity implements View.OnClic
         btnGuardar = findViewById(R.id.btnGuardar);
         btnCancelar = findViewById(R.id.btnCancelar);
         btnEliminar = findViewById(R.id.btnEliminar);
-
-        bd = new BaseDatos(this);
+        pbGuardando = findViewById(R.id.pbGuardando);
 
         btnGuardar.setOnClickListener(this);
         btnCancelar.setOnClickListener(this);
@@ -52,23 +55,62 @@ public class FormularioActivity extends AppCompatActivity implements View.OnClic
 
         idRecibido = getIntent().getIntExtra(EXTRA_ID, -1);
         if (idRecibido != -1) {
+            setTitle(R.string.titulo_editar);
+            btnEliminar.setVisibility(View.VISIBLE);
             cargarElemento();
         } else {
             setTitle(R.string.titulo_formulario);
         }
     }
 
-    private void cargarElemento() {
-        Elemento e = bd.obtener(idRecibido);
-        if (e == null) {
-            Toast.makeText(this, R.string.error_no_encontrado, Toast.LENGTH_SHORT).show();
+    @Override
+    public void onClick(View v) {
+        int id = v.getId();
+        if (id == R.id.btnGuardar) {
+            guardar();
+        } else if (id == R.id.btnCancelar) {
             finish();
-            return;
+        } else if (id == R.id.btnEliminar) {
+            confirmarEliminar();
         }
+    }
 
-        setTitle(R.string.titulo_editar);
-        btnEliminar.setVisibility(View.VISIBLE);
+    // Habilita o bloquea la pantalla mientras se espera al servidor
+    private void ocupado(boolean ocupado) {
+        pbGuardando.setVisibility(ocupado ? View.VISIBLE : View.GONE);
+        btnGuardar.setEnabled(!ocupado);
+        btnEliminar.setEnabled(!ocupado);
+    }
 
+    private boolean pantallaCerrada() {
+        return isFinishing() || isDestroyed();
+    }
+
+    private void cargarElemento() {
+        ocupado(true);
+        new Thread(() -> {
+            try {
+                Elemento e = api.obtener(idRecibido);
+                runOnUiThread(() -> {
+                    if (pantallaCerrada()) {
+                        return;
+                    }
+                    ocupado(false);
+                    rellenar(e);
+                });
+            } catch (ServidorException ex) {
+                runOnUiThread(() -> {
+                    if (pantallaCerrada()) {
+                        return;
+                    }
+                    Toast.makeText(this, Mensajes.texto(this, ex), Toast.LENGTH_LONG).show();
+                    finish();
+                });
+            }
+        }).start();
+    }
+
+    private void rellenar(Elemento e) {
         etTitulo.setText(e.getTitulo());
         cbFavorito.setChecked(e.getFavorito() == 1);
 
@@ -87,59 +129,84 @@ public class FormularioActivity extends AppCompatActivity implements View.OnClic
         }
     }
 
-    @Override
-    public void onClick(View v) {
-        int id = v.getId();
-        if (id == R.id.btnGuardar) {
-            guardar();
-        } else if (id == R.id.btnCancelar) {
-            finish();
-        } else if (id == R.id.btnEliminar) {
-            confirmarEliminar();
-        }
-    }
-
     private void guardar() {
         if (!validar()) {
             return;
         }
 
         String titulo = etTitulo.getText().toString().trim();
-
-        if (bd.existeTitulo(titulo, idRecibido)) {
-            etTitulo.setError(getString(R.string.error_duplicado));
-            return;
-        }
-
         String categoria = spCategoria.getSelectedItem().toString();
         String estado = rgEstado.getCheckedRadioButtonId() == R.id.rbPendiente
                 ? getString(R.string.estado_pendiente)
                 : getString(R.string.estado_completado);
         int favorito = cbFavorito.isChecked() ? 1 : 0;
 
-        if (idRecibido == -1) {
-            bd.insertar(new Elemento(0, titulo, categoria, estado, favorito));
-            Toast.makeText(this, R.string.elemento_guardado, Toast.LENGTH_SHORT).show();
-        } else {
-            bd.actualizar(new Elemento(idRecibido, titulo, categoria, estado, favorito));
-            Toast.makeText(this, R.string.elemento_actualizado, Toast.LENGTH_SHORT).show();
-        }
-        finish();
+        boolean esNuevo = idRecibido == -1;
+        Elemento elemento = new Elemento(esNuevo ? 0 : idRecibido, titulo, categoria, estado, favorito);
+
+        ocupado(true);
+        new Thread(() -> {
+            try {
+                if (esNuevo) {
+                    api.insertar(elemento);
+                } else {
+                    api.actualizar(elemento);
+                }
+                runOnUiThread(() -> {
+                    if (pantallaCerrada()) {
+                        return;
+                    }
+                    Toast.makeText(this,
+                            esNuevo ? R.string.elemento_guardado : R.string.elemento_actualizado,
+                            Toast.LENGTH_SHORT).show();
+                    finish();
+                });
+            } catch (ServidorException ex) {
+                runOnUiThread(() -> {
+                    if (pantallaCerrada()) {
+                        return;
+                    }
+                    ocupado(false);
+                    Toast.makeText(this, Mensajes.texto(this, ex), Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
     }
 
     private void confirmarEliminar() {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.confirmar_titulo)
                 .setMessage(R.string.confirmar_mensaje)
-                .setPositiveButton(R.string.si, (dialog, which) -> {
-                    bd.borrar(idRecibido);
-                    Toast.makeText(this, R.string.elemento_eliminado, Toast.LENGTH_SHORT).show();
-                    finish();
-                })
+                .setPositiveButton(R.string.si, (dialog, which) -> eliminar())
                 .setNegativeButton(R.string.no, null)
                 .show();
     }
 
+    private void eliminar() {
+        ocupado(true);
+        new Thread(() -> {
+            try {
+                api.borrar(idRecibido);
+                runOnUiThread(() -> {
+                    if (pantallaCerrada()) {
+                        return;
+                    }
+                    Toast.makeText(this, R.string.elemento_eliminado, Toast.LENGTH_SHORT).show();
+                    finish();
+                });
+            } catch (ServidorException ex) {
+                runOnUiThread(() -> {
+                    if (pantallaCerrada()) {
+                        return;
+                    }
+                    ocupado(false);
+                    Toast.makeText(this, Mensajes.texto(this, ex), Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
+    }
+
+    // Validaciones del Entregable 1, antes de llamar al servidor
     private boolean validar() {
         String titulo = etTitulo.getText().toString().trim();
 

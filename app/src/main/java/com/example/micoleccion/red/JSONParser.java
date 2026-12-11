@@ -37,6 +37,26 @@ public class JSONParser {
         }
     }
 
+    // GET que devuelve un objeto JSON
+    public JSONObject getObjeto(String direccion) throws ServidorException {
+        String texto = peticion("GET", direccion, null);
+        try {
+            return new JSONObject(texto);
+        } catch (JSONException e) {
+            throw new ServidorException(ServidorException.RESPUESTA_INVALIDA, "");
+        }
+    }
+
+    // PUT con un JSON en el cuerpo
+    public JSONObject putObjeto(String direccion, JSONObject cuerpo) throws ServidorException {
+        String texto = peticion("PUT", direccion, cuerpo.toString());
+        try {
+            return new JSONObject(texto);
+        } catch (JSONException e) {
+            throw new ServidorException(ServidorException.RESPUESTA_INVALIDA, "");
+        }
+    }
+
     // DELETE: el id va en la ruta
     public void delete(String direccion) throws ServidorException {
         peticion("DELETE", direccion, null);

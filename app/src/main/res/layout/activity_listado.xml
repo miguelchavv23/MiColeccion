@@ -41,7 +41,18 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
+            android:padding="16dp"
+            android:gravity="center"
             android:text="@string/sin_elementos"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/pbCarga"
+            style="?android:attr/progressBarStyleLarge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:contentDescription="@string/cargando"
             android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>
